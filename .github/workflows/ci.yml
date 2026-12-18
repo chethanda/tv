@@ -1,0 +1,187 @@
+name: CI Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+  push:
+    branches:
+      - staging
+      - 'ci/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-checks:
+    name: Backend Build, Typecheck & Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_dummy_password
+          POSTGRES_DB: cable_tv_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+      DB_PROVIDER: postgres
+      DATABASE_URL: postgresql://postgres:ci_dummy_password@127.0.0.1:5432/cable_tv_ci?schema=public
+      DIRECT_URL: postgresql://postgres:ci_dummy_password@127.0.0.1:5432/cable_tv_ci?schema=public
+      JWT_ACCESS_SECRET: ci_dummy_access_secret_at_least_32_characters_long
+      JWT_REFRESH_SECRET: ci_dummy_refresh_secret_at_least_32_characters_long
+      APP_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Production TypeScript build
+        run: npm run build
+
+      - name: Apply schema to ephemeral CI PostgreSQL container and run Vitest suite
+        run: |
+          npm run prisma:migrate
+          npm test
+
+  docker-buildkit-validation:
+    name: Docker BuildKit Builder & Runtime Validation
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_BUILDKIT: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build builder target image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: builder
+          load: true
+          push: false
+          tags: cable-tv-migrator:ci
+
+      - name: Build final runtime image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          load: true
+          push: false
+          tags: cable-tv-api:ci
+
+      - name: Verify builder contains Prisma CLI, tsx, schema, and all migration SQL files
+        run: |
+          docker run --rm cable-tv-migrator:ci sh -eu -c '
+            test -x node_modules/.bin/prisma
+            test -x node_modules/.bin/tsx
+            test -f prisma/schema.prisma
+            ls -1 prisma/migrations/*/migration.sql
+            test -f dist/server.js
+          '
+
+      - name: Verify runtime image excludes Prisma CLI, tsx, secrets, uploads, backups, and SQL dumps
+        run: |
+          docker run --rm cable-tv-api:ci sh -eu -c '
+            test ! -e node_modules/.bin/prisma
+            test ! -e node_modules/.bin/tsx
+            test -f dist/server.js
+            test -f prisma/schema.prisma
+            ls -1 prisma/migrations/*/migration.sql
+            test ! -e .env
+            test ! -e uploads
+            test ! -e backups
+            test ! -e tests
+            test ! -e .git
+            find . -maxdepth 4 \( -name "*.dump" -o \( -name "*.sql" ! -path "./prisma/migrations/*/migration.sql" \) \) | grep -q . && exit 1 || true
+          '
+
+      - name: Verify runtime container CMD does not run migrations
+        run: |
+          CMD_JSON="$(docker inspect --format '{{json .Config.Cmd}}' cable-tv-api:ci)"
+          echo "Runtime CMD: $CMD_JSON"
+          test "$CMD_JSON" = '["node","dist/server.js"]'
+
+  backup-script-validation:
+    name: Linux Backup Script Dry-Run Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify backup-db.sh --dry-run under POSIX sh (dash)
+        run: |
+          set -eu
+          SCRIPT="./scripts/backup-db.sh"
+
+          # 1. Missing DIRECT_URL must fail cleanly
+          if DATABASE_URL="postgresql://u:DummyDbPass@127.0.0.1:5432/cable_tv_db" sh "$SCRIPT" --dry-run > /tmp/out1 2>&1; then
+            echo "ERROR: missing DIRECT_URL should fail"
+            exit 1
+          fi
+          grep -q "Explicit DIRECT_URL environment variable is required" /tmp/out1
+          ! grep -q "DummyDbPass" /tmp/out1
+
+          # 2. Unexpanded ${DATABASE_URL} must fail cleanly
+          if DIRECT_URL='${DATABASE_URL}' sh "$SCRIPT" --dry-run > /tmp/out2 2>&1; then
+            echo "ERROR: alias DIRECT_URL should fail"
+            exit 1
+          fi
+
+          # 3. Pooled -pooler endpoint must be rejected without leaking secrets
+          if DIRECT_URL="postgresql://dummy_user:PoolSecret99!@ep-ci-pooler.asia-south1.aws.neon.tech/cable_tv_db?sslmode=require" sh "$SCRIPT" --dry-run > /tmp/out3 2>&1; then
+            echo "ERROR: -pooler DIRECT_URL should fail"
+            exit 1
+          fi
+          grep -q "\-pooler" /tmp/out3
+          ! grep -q "PoolSecret99!" /tmp/out3
+          ! grep -q "dummy_user" /tmp/out3
+
+          # 4. Valid direct URL dry-run must succeed, redact credentials, and skip pg_dump
+          DIRECT_URL="postgresql://dummy_user:DirectSecret77!@ep-ci.asia-south1.aws.neon.tech/cable_tv_db?sslmode=require" \
+            sh "$SCRIPT" --dry-run > /tmp/out4 2>&1
+          cat /tmp/out4
+          grep -q "DRY_RUN: Verified non-pooled DIRECT_URL host (ep-ci.asia-south1.aws.neon.tech)." /tmp/out4
+          grep -q "pg_dump <DIRECT_URL_REDACTED>" /tmp/out4
+          ! grep -q "DirectSecret77!" /tmp/out4
+          ! grep -q "dummy_user" /tmp/out4
+          echo "All Ubuntu POSIX sh dry-run checks passed cleanly."

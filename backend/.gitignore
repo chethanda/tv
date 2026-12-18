@@ -1,0 +1,29 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and build outputs
+node_modules/
+dist/
+coverage/
+
+# Runtime uploads, backups, and local dumps
+uploads/
+backups/
+*.dump
+*.sql
+!prisma/migrations/**/*.sql
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+*.tmp
+*.temp
+*.bak
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,334 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  WORKER
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  DISCONNECTED
+}
+
+enum MonthlyBillStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  FROZEN
+  WAIVED
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  OTHER
+}
+
+enum ImportMode {
+  APPEND
+  REPLACE
+}
+
+enum ImportBatchStatus {
+  PREVIEW
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ImportRowAction {
+  INSERT
+  UPDATE
+  ARCHIVE
+  REJECTED
+}
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  name             String    @db.VarChar(150)
+  email            String?   @unique @db.VarChar(190)
+  phone            String?   @unique @db.VarChar(30)
+  passwordHash     String    @map("password_hash")
+  role             UserRole
+  isActive         Boolean   @default(true) @map("is_active")
+  refreshTokenHash String?   @map("refresh_token_hash")
+  parentAdminId    String?   @map("parent_admin_id") @db.Uuid
+  upiId            String?   @map("upi_id") @db.VarChar(150)
+  upiQrPath        String?   @map("upi_qr_path") @db.VarChar(500)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  parentAdmin         User?                 @relation("AdminWorkers", fields: [parentAdminId], references: [id])
+  workers             User[]                @relation("AdminWorkers")
+  adminLocalities     AdminLocality[]
+  ownedCustomers      Customer[]            @relation("AdminOwnedCustomers")
+  collectedPayments   Payment[]             @relation("CollectorPayments")
+  adminPayments       Payment[]             @relation("AdminPayments")
+  paymentReversals    PaymentReversal[]
+  importBatches       CustomerImportBatch[] @relation("UploadedBatches")
+  targetImportBatches CustomerImportBatch[] @relation("TargetAdminBatches")
+  auditLogs           AuditLog[]
+
+  @@index([role, isActive])
+  @@index([parentAdminId])
+  @@map("users")
+}
+
+model Area {
+  id             String     @id @default(uuid()) @db.Uuid
+  name           String     @unique @db.VarChar(150)
+  normalizedName String     @unique @map("normalized_name") @db.VarChar(150)
+  isActive       Boolean    @default(true) @map("is_active")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  localities     Locality[]
+
+  @@map("areas")
+}
+
+model Locality {
+  id              String    @id @default(uuid()) @db.Uuid
+  areaId          String?   @map("area_id") @db.Uuid
+  name            String    @db.VarChar(150)
+  normalizedName  String    @unique @map("normalized_name") @db.VarChar(150)
+  isActive        Boolean   @default(true) @map("is_active")
+  allowMultiAdmin Boolean   @default(false) @map("allow_multi_admin")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  area            Area?                 @relation(fields: [areaId], references: [id])
+  adminLocalities AdminLocality[]
+  customers       Customer[]
+  importBatches   CustomerImportBatch[]
+
+  @@index([isActive])
+  @@index([areaId])
+  @@map("localities")
+}
+
+model AdminLocality {
+  id         String   @id @default(uuid()) @db.Uuid
+  adminId    String   @map("admin_id") @db.Uuid
+  localityId String   @map("locality_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  admin    User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  locality Locality @relation(fields: [localityId], references: [id], onDelete: Cascade)
+
+  @@unique([adminId, localityId])
+  @@index([localityId])
+  @@map("admin_localities")
+}
+
+model Customer {
+  id                String         @id @default(uuid()) @db.Uuid
+  slNo              String?        @map("sl_no") @db.VarChar(50)
+  userName          String         @map("user_name") @db.VarChar(200)
+  normalizedName    String         @map("normalized_name") @db.VarChar(200)
+  phNumber          String         @map("ph_number") @db.VarChar(50)
+  vcNumber1         String?        @map("vc_number_1") @db.VarChar(100)
+  vcNumber2         String?        @map("vc_number_2") @db.VarChar(100)
+  networkId         String?        @map("network_id") @db.VarChar(100)
+  packName          String?        @map("pack_name") @db.VarChar(150)
+  localityId        String         @map("locality_id") @db.Uuid
+  adminId           String?        @map("admin_id") @db.Uuid
+  price             Decimal        @db.Decimal(12, 2)
+  status            CustomerStatus @default(ACTIVE)
+  billingStartMonth String         @default("2026-12") @map("billing_start_month") @db.VarChar(7)
+  frozenAt          DateTime?      @map("frozen_at")
+  freezeReason      String?        @map("freeze_reason") @db.VarChar(500)
+  disconnectedAt    DateTime?      @map("disconnected_at")
+  disconnectReason  String?        @map("disconnect_reason") @db.VarChar(500)
+  isArchived        Boolean        @default(false) @map("is_archived")
+  archivedAt        DateTime?      @map("archived_at")
+  lastImportBatchId String?        @map("last_import_batch_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  locality        Locality             @relation(fields: [localityId], references: [id])
+  admin           User?                @relation("AdminOwnedCustomers", fields: [adminId], references: [id], onDelete: SetNull)
+  lastImportBatch CustomerImportBatch? @relation("CustomerLastBatch", fields: [lastImportBatchId], references: [id])
+  vcNumbers       CustomerVcNumber[]
+  payments        Payment[]
+  monthlyBills    CustomerMonthlyBill[]
+  importRows      CustomerImportRow[]
+
+  @@index([localityId, isArchived, status])
+  @@index([adminId, isArchived, status])
+  @@index([normalizedName])
+  @@index([phNumber])
+  @@index([networkId])
+  @@index([packName])
+  @@map("customers")
+}
+
+model CustomerVcNumber {
+  id         String   @id @default(uuid()) @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  vcNumber   String   @unique @map("vc_number") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@map("customer_vc_numbers")
+}
+
+model Payment {
+  id             String      @id @default(uuid()) @db.Uuid
+  customerId     String      @map("customer_id") @db.Uuid
+  amount         Decimal     @db.Decimal(12, 2)
+  paymentDate    DateTime    @default(now()) @map("payment_date")
+  paymentMode    PaymentMode @map("payment_mode")
+  referenceId    String?     @map("reference_id") @db.VarChar(150)
+  collectorId    String      @map("collector_id") @db.Uuid
+  adminId        String?     @map("admin_id") @db.Uuid
+  remarks          String?     @db.VarChar(500)
+  receiptPhotoPath String?     @map("receipt_photo_path") @db.VarChar(500)
+  idempotencyKey   String      @unique @map("idempotency_key") @db.VarChar(150)
+  isReversed     Boolean     @default(false) @map("is_reversed")
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  customer    Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  collector   User                @relation("CollectorPayments", fields: [collectorId], references: [id], onDelete: Restrict)
+  admin       User?               @relation("AdminPayments", fields: [adminId], references: [id], onDelete: SetNull)
+  reversal    PaymentReversal?
+  allocations PaymentAllocation[]
+
+  @@index([customerId, paymentDate])
+  @@index([collectorId, paymentDate])
+  @@index([adminId, paymentDate])
+  @@index([isReversed, paymentDate])
+  @@map("payments")
+}
+
+model CustomerMonthlyBill {
+  id             String            @id @default(uuid()) @db.Uuid
+  customerId     String            @map("customer_id") @db.Uuid
+  billingMonth   String            @map("billing_month") @db.VarChar(7)
+  cycleStartDate DateTime          @map("cycle_start_date")
+  dueEndDate     DateTime          @map("due_end_date")
+  billedAmount   Decimal           @map("billed_amount") @db.Decimal(12, 2)
+  paidAmount     Decimal           @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  status         MonthlyBillStatus @default(UNPAID)
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  customer    Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  allocations PaymentAllocation[]
+
+  @@unique([customerId, billingMonth])
+  @@index([customerId, status, billingMonth])
+  @@index([billingMonth, status])
+  @@map("customer_monthly_bills")
+}
+
+model PaymentAllocation {
+  id              String   @id @default(uuid()) @db.Uuid
+  paymentId       String   @map("payment_id") @db.Uuid
+  billId          String   @map("bill_id") @db.Uuid
+  allocatedAmount Decimal  @map("allocated_amount") @db.Decimal(12, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  payment Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  bill    CustomerMonthlyBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, billId])
+  @@index([billId])
+  @@map("payment_allocations")
+}
+
+model PaymentReversal {
+  id           String   @id @default(uuid()) @db.Uuid
+  paymentId    String   @unique @map("payment_id") @db.Uuid
+  reversedById String   @map("reversed_by_id") @db.Uuid
+  reason       String   @db.VarChar(500)
+  reversedAt   DateTime @default(now()) @map("reversed_at")
+
+  payment    Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reversedBy User    @relation(fields: [reversedById], references: [id], onDelete: Restrict)
+
+  @@map("payment_reversals")
+}
+
+model CustomerImportBatch {
+  id              String            @id @default(uuid()) @db.Uuid
+  mode            ImportMode
+  status          ImportBatchStatus @default(PREVIEW)
+  fileName        String            @map("file_name") @db.VarChar(255)
+  uploadedById    String            @map("uploaded_by_id") @db.Uuid
+  targetAdminId   String?           @map("target_admin_id") @db.Uuid
+  scopeLocalityId String?           @map("scope_locality_id") @db.Uuid
+  totalRows       Int               @default(0) @map("total_rows")
+  validRows       Int               @default(0) @map("valid_rows")
+  invalidRows     Int               @default(0) @map("invalid_rows")
+  duplicateRows   Int               @default(0) @map("duplicate_rows")
+  insertedCount   Int               @default(0) @map("inserted_count")
+  updatedCount    Int               @default(0) @map("updated_count")
+  archivedCount   Int               @default(0) @map("archived_count")
+  summaryJson     Json?             @map("summary_json")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  completedAt     DateTime?         @map("completed_at")
+
+  uploadedBy    User                @relation("UploadedBatches", fields: [uploadedById], references: [id], onDelete: Restrict)
+  targetAdmin   User?               @relation("TargetAdminBatches", fields: [targetAdminId], references: [id], onDelete: SetNull)
+  scopeLocality Locality?           @relation(fields: [scopeLocalityId], references: [id], onDelete: SetNull)
+  rows          CustomerImportRow[]
+  customers     Customer[]          @relation("CustomerLastBatch")
+
+  @@index([uploadedById, createdAt])
+  @@index([targetAdminId, createdAt])
+  @@index([status])
+  @@map("customer_import_batches")
+}
+
+model CustomerImportRow {
+  id                String          @id @default(uuid()) @db.Uuid
+  batchId           String          @map("batch_id") @db.Uuid
+  excelRowNumber    Int             @map("excel_row_number")
+  action            ImportRowAction
+  matchedCustomerId String?         @map("matched_customer_id") @db.Uuid
+  rawData           Json            @map("raw_data")
+  previousData      Json?           @map("previous_data")
+  errorsJson        Json?           @map("errors_json")
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  batch           CustomerImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  matchedCustomer Customer?           @relation(fields: [matchedCustomerId], references: [id], onDelete: SetNull)
+
+  @@index([batchId, action])
+  @@index([matchedCustomerId])
+  @@map("customer_import_rows")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorRole  String?  @map("actor_role") @db.VarChar(50)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String   @map("entity_id") @db.VarChar(100)
+  action     String   @db.VarChar(100)
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

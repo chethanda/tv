@@ -1,0 +1,45 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and build artifacts
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+
+# Runtime uploads and database backups/dumps
+uploads/
+backups/
+*.dump
+*.sql
+!backend/prisma/migrations/**/*.sql
+
+# Android signing files and caches
+*.keystore
+*.jks
+*.p12
+key.properties
+.gradle/
+.cxx/
+*.apk
+*.aab
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tmp
+*.temp
+*.bak
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp

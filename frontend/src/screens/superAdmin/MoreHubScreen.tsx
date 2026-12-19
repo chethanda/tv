@@ -22,6 +22,13 @@ const ITEMS: HubItem[] = [
     badge: '₹',
   },
   {
+    title: 'Worker Handovers',
+    subtitle: 'Track worker collections, approvals & balances',
+    route: 'Handovers',
+    accent: colors.warning,
+    badge: 'HND',
+  },
+  {
     title: 'Reports & Exports',
     subtitle: 'Daily, monthly, admin & locality XLSX/CSV',
     route: 'Reports',

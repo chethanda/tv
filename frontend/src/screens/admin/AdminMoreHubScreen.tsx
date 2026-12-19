@@ -15,6 +15,13 @@ interface HubItem {
 
 const ITEMS: HubItem[] = [
   {
+    title: 'Worker Handovers',
+    subtitle: 'Confirm payments received from workers & history',
+    route: 'Handovers',
+    accent: colors.success,
+    badge: '₹',
+  },
+  {
     title: 'Excel Upload',
     subtitle: 'Add or replace your customer Excel sheet',
     route: 'ExcelUpload',

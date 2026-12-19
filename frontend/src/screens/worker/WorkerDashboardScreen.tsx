@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import dayjs from 'dayjs';
+import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { DateRangeBar } from '../../components/DateRangeBar';
 import { StatCard } from '../../components/StatCard';
@@ -14,6 +15,7 @@ import { useAppSelector } from '../../store/store';
 import { formatCurrency, pluralize } from '../../utils/formatters';
 
 export function WorkerDashboardScreen() {
+  const navigation = useNavigation<any>();
   const user = useAppSelector((s) => s.auth.user);
   const dateRange = useAppSelector((s) => s.ui.dateRange);
   const [data, setData] = useState<any>(null);
@@ -50,6 +52,9 @@ export function WorkerDashboardScreen() {
       : s.assignedCustomerCount > 0;
 
   if (!hasAssignedLocalities) {
+    const adminLabel = user?.parentAdmin?.name
+      ? `your Admin ("${user.parentAdmin.name}")`
+      : 'your Admin';
     return (
       <ScrollView
         style={styles.container}
@@ -65,7 +70,7 @@ export function WorkerDashboardScreen() {
         }>
         <EmptyView
           title="No localities assigned"
-          subtitle="You do not have any localities assigned yet. Ask your Admin to assign localities to view customers and collect payments."
+          subtitle={`You do not have any localities assigned yet. Ask ${adminLabel} to assign localities to view customers and collect payments.`}
         />
       </ScrollView>
     );
@@ -135,6 +140,25 @@ export function WorkerDashboardScreen() {
           subtitle="Active customer target"
         />
       </View>
+
+      <AppCard>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <Text style={styles.sectionTitle}>Handover to Admin</Text>
+          {(data.handoverSummary?.pendingCount ?? 0) > 0 ? (
+            <StatusBadge label={`${data.handoverSummary.pendingCount} PENDING`} />
+          ) : null}
+        </View>
+        <Text style={styles.rowSub}>
+          Confirmed Received: {formatCurrency(data.handoverSummary?.totalConfirmedReceived ?? 0)} • Pending with You:{' '}
+          {formatCurrency(data.handoverSummary?.pendingBalance ?? 0)}
+        </Text>
+        <AppButton
+          title="Submit / View Handovers"
+          variant="outline"
+          style={{ marginTop: 10 }}
+          onPress={() => navigation.navigate('Handovers')}
+        />
+      </AppCard>
 
       <AppCard>
         <Text style={styles.sectionTitle}>Recent Personal Collections</Text>

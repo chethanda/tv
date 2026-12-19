@@ -41,6 +41,7 @@ describe('Cable TV System — End-to-End PostgreSQL Integration Tests', () => {
         customer_import_rows,
         customer_import_batches,
         payment_reversals,
+        worker_handovers,
         payments,
         customer_vc_numbers,
         customers,

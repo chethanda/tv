@@ -9,6 +9,7 @@ import {
   resolveDateRange,
 } from '../../utils/dateRange';
 import { ensureActiveMonthlyBills } from '../billing/billing.service';
+import { computeWorkerHandoverStats, getHandoverSummary } from '../handovers/handovers.service';
 
 function round2(n: number): number {
   return Number(n.toFixed(2));
@@ -315,11 +316,12 @@ async function getAdminDashboard(
     ? Prisma.sql`AND b.billing_month <= ${activeBillingMonth}`
     : Prisma.sql`AND FALSE`;
 
-  const [workers, localitySummaryRows, collectorRows, personalTodayAgg] = await Promise.all([
-    prisma.user.findMany({
-      where: { role: UserRole.WORKER, parentAdminId: actor.id, deletedAt: null },
-      select: { id: true, name: true, isActive: true },
-    }),
+  const [workers, localitySummaryRows, collectorRows, personalTodayAgg, adminHandover] =
+    await Promise.all([
+      prisma.user.findMany({
+        where: { role: UserRole.WORKER, parentAdminId: actor.id, deletedAt: null },
+        select: { id: true, name: true, isActive: true },
+      }),
     prisma.$queryRaw<
       Array<{
         localityId: string | null;
@@ -419,6 +421,7 @@ async function getAdminDashboard(
       _sum: { amount: true },
       _count: { id: true },
     }),
+    getHandoverSummary(actor, {}),
   ]);
 
   const workerIdSet = new Set(workers.map((w) => w.id));
@@ -512,6 +515,7 @@ async function getAdminDashboard(
       };
     }),
     localityWiseCollections,
+    handoverSummary: 'totals' in adminHandover ? adminHandover.totals : null,
   };
 }
 
@@ -563,7 +567,8 @@ async function getWorkerDashboard(
     Math.max(endDate.getTime(), todayEnd.getTime(), monthEnd.getTime()),
   );
 
-  const [customerCountsRows, personalAggRows, recentTransactions] = await Promise.all([
+  const [customerCountsRows, personalAggRows, recentTransactions, workerHandoverStats] =
+    await Promise.all([
     scopeSql
       ? prisma.$queryRaw<
           Array<{
@@ -660,6 +665,7 @@ async function getWorkerDashboard(
         },
       },
     }),
+    computeWorkerHandoverStats(prisma, actor.id),
   ]);
 
   const counts = customerCountsRows[0] ?? {
@@ -703,5 +709,6 @@ async function getWorkerDashboard(
       ...t,
       amount: Number(t.amount),
     })),
+    handoverSummary: workerHandoverStats,
   };
 }

@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -40,6 +40,7 @@ const workerSchema = z.object({
 type WorkerForm = z.infer<typeof workerSchema>;
 
 export function WorkersScreen() {
+  const navigation = useNavigation<any>();
   const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
   const [workers, setWorkers] = useState<WorkerItem[]>([]);
@@ -185,7 +186,15 @@ export function WorkersScreen() {
 
   return (
     <View style={styles.container}>
-      <AppButton title="+ Create Worker" onPress={() => setCreateVisible(true)} style={{ marginBottom: spacing.md }} />
+      <View style={[styles.actions, { marginBottom: spacing.md }]}>
+        <AppButton title="+ Create Worker" onPress={() => setCreateVisible(true)} style={{ flex: 1 }} />
+        <AppButton
+          title="Handovers"
+          variant="outline"
+          onPress={() => navigation.navigate('Handovers')}
+          style={{ flex: 1 }}
+        />
+      </View>
 
       <FlatList
         data={workers}

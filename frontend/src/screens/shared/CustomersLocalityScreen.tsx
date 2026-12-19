@@ -15,7 +15,8 @@ import { CustomerLocalityGroup } from '../../types/models';
 export function CustomersLocalityScreen() {
   const navigation = useNavigation<any>();
   const dateRange = useAppSelector((s) => s.ui.dateRange);
-  const userRole = useAppSelector((s) => s.auth.user?.role);
+  const authUser = useAppSelector((s) => s.auth.user);
+  const userRole = authUser?.role;
 
   const [groups, setGroups] = useState<CustomerLocalityGroup[]>([]);
   const [search, setSearch] = useState('');
@@ -112,7 +113,7 @@ export function CustomersLocalityScreen() {
             title={userRole === 'WORKER' ? 'No localities assigned' : 'No localities found'}
             subtitle={
               userRole === 'WORKER'
-                ? 'Ask your admin to assign localities to your account.'
+                ? `Ask ${authUser?.parentAdmin?.name ? `your Admin ("${authUser.parentAdmin.name}")` : 'your Admin'} to assign localities to your account.`
                 : 'Localities assigned to your account will appear here.'
             }
           />

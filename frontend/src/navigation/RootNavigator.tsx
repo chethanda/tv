@@ -13,6 +13,7 @@ import { CustomerEditScreen } from '../screens/shared/CustomerEditScreen';
 import { CustomerAuditScreen } from '../screens/shared/CustomerAuditScreen';
 import { CollectPaymentScreen } from '../screens/shared/CollectPaymentScreen';
 import { CollectionsScreen } from '../screens/shared/CollectionsScreen';
+import { WorkerHandoversScreen } from '../screens/shared/WorkerHandoversScreen';
 import { ReportsScreen } from '../screens/shared/ReportsScreen';
 import { ProfileSettingsScreen } from '../screens/shared/ProfileSettingsScreen';
 import { LocalitiesScreen } from '../screens/superAdmin/LocalitiesScreen';
@@ -105,6 +106,11 @@ export function RootNavigator() {
               name="Collections"
               component={CollectionsScreen}
               options={{ title: 'Collections' }}
+            />
+            <Stack.Screen
+              name="Handovers"
+              component={WorkerHandoversScreen}
+              options={{ title: 'Worker Handovers' }}
             />
             <Stack.Screen
               name="Reports"

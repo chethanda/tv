@@ -6,6 +6,7 @@ import {
   CustomerItem,
   CustomerLocalityGroup,
   CustomerStatus,
+  HandoverStatus,
   ImportMode,
   ImportPreviewResult,
   LocalitySummary,
@@ -15,6 +16,9 @@ import {
   PaymentStatusLabel,
   PaymentUpiInfo,
   UserProfile,
+  WorkerHandoverBalance,
+  WorkerHandoverItem,
+  WorkerHandoverStats,
   WorkerItem,
 } from '../types/models';
 
@@ -258,6 +262,52 @@ export const paymentsApi = {
   },
   reverse: (paymentId: string, reason: string) =>
     apiClient.post(`/payments/${paymentId}/reverse`, { reason }),
+};
+
+export const handoversApi = {
+  summary: (params?: { adminId?: string }) =>
+    apiClient.get<{
+      data: {
+        role: string;
+        hasAssignedLocalities?: boolean;
+        worker?: WorkerHandoverStats;
+        totals?: {
+          totalWorkerCollected: number;
+          totalConfirmedReceived: number;
+          totalPendingApproval: number;
+          totalPendingBalance: number;
+          pendingRequestsCount: number;
+        };
+        workers?: WorkerHandoverBalance[];
+      };
+    }>('/handovers/summary', { params }),
+  list: (params: {
+    page?: number;
+    limit?: number;
+    status?: HandoverStatus;
+    workerId?: string;
+    adminId?: string;
+    startDate?: string;
+    endDate?: string;
+  }) => apiClient.get<{ data: WorkerHandoverItem[]; meta: PaginationMeta }>('/handovers', { params }),
+  submit: (payload: {
+    submittedAmount: number;
+    paymentMode: PaymentMode;
+    referenceId?: string | null;
+    remarks?: string | null;
+  }) =>
+    apiClient.post<{ data: { handover: WorkerHandoverItem; stats: WorkerHandoverStats } }>(
+      '/handovers',
+      payload,
+    ),
+  review: (
+    id: string,
+    payload: { action: 'CONFIRM' | 'REJECT'; receivedAmount?: number; remarks?: string | null },
+  ) =>
+    apiClient.patch<{ data: { handover: WorkerHandoverItem; stats: WorkerHandoverStats } }>(
+      `/handovers/${id}/review`,
+      payload,
+    ),
 };
 
 export const reportsApi = {

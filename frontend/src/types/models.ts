@@ -4,6 +4,49 @@ export type PaymentStatusLabel = 'PAID' | 'PARTIAL' | 'UNPAID';
 export type MonthlyBillStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'FROZEN' | 'WAIVED';
 export type PaymentMode = 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'OTHER';
 export type ImportMode = 'APPEND' | 'REPLACE';
+export type HandoverStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+export interface WorkerHandoverStats {
+  totalCollected: number;
+  totalConfirmedReceived: number;
+  totalPendingApproval: number;
+  pendingBalance: number;
+  availableToSubmit: number;
+  pendingCount: number;
+}
+
+export interface WorkerHandoverBalance {
+  workerId: string;
+  workerName: string;
+  phone: string | null;
+  isActive: boolean;
+  parentAdmin?: { id: string; name: string } | null;
+  totalCollected: number;
+  totalConfirmedReceived: number;
+  totalPendingApproval: number;
+  pendingBalance: number;
+  availableToSubmit: number;
+  pendingRequestsCount: number;
+}
+
+export interface WorkerHandoverItem {
+  id: string;
+  workerId: string;
+  adminId: string;
+  submittedAmount: number;
+  receivedAmount: number | null;
+  paymentMode: PaymentMode;
+  referenceId: string | null;
+  workerRemarks: string | null;
+  adminRemarks: string | null;
+  status: HandoverStatus;
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewedById: string | null;
+  worker?: { id: string; name: string; phone: string | null };
+  admin?: { id: string; name: string };
+  reviewedBy?: { id: string; name: string } | null;
+}
 
 export interface DueMonthItem {
   billId: string;

@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { CollectionProgressCard } from '../../components/CollectionProgressCard';
 import { DateRangeBar } from '../../components/DateRangeBar';
@@ -13,6 +14,7 @@ import { useAppSelector } from '../../store/store';
 import { formatCurrency, pluralize } from '../../utils/formatters';
 
 export function AdminDashboardScreen() {
+  const navigation = useNavigation<any>();
   const user = useAppSelector((s) => s.auth.user);
   const dateRange = useAppSelector((s) => s.ui.dateRange);
   const [data, setData] = useState<any>(null);
@@ -101,6 +103,27 @@ export function AdminDashboardScreen() {
         <StatCard label="Total Team Collected" value={formatCurrency(s.totalCollected)} accentColor={colors.success} />
         <StatCard label="Outstanding" value={formatCurrency(s.outstandingAmount)} accentColor={colors.danger} />
       </View>
+
+      <AppCard>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <Text style={styles.sectionTitle}>Worker Handovers &amp; Receipts</Text>
+          {(data.handoverSummary?.pendingRequestsCount ?? 0) > 0 ? (
+            <Text style={{ fontSize: 12, fontWeight: '800', color: colors.warning }}>
+              {data.handoverSummary.pendingRequestsCount} awaiting approval
+            </Text>
+          ) : null}
+        </View>
+        <Text style={styles.rowSub}>
+          Confirmed Received: {formatCurrency(data.handoverSummary?.totalConfirmedReceived ?? 0)} • Pending with Workers:{' '}
+          {formatCurrency(data.handoverSummary?.totalPendingBalance ?? 0)}
+        </Text>
+        <AppButton
+          title="Review Worker Handovers"
+          variant="outline"
+          style={{ marginTop: 10 }}
+          onPress={() => navigation.navigate('Handovers')}
+        />
+      </AppCard>
 
       <AppCard>
         <Text style={styles.sectionTitle}>Worker-wise Performance</Text>

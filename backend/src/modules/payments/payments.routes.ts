@@ -21,7 +21,7 @@ router.post(
 );
 router.post(
   '/:id/reverse',
-  authorizeRoles(UserRole.SUPER_ADMIN),
+  authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN),
   validateBody(reversePaymentSchema),
   paymentsController.reverse,
 );

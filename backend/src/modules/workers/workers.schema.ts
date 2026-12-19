@@ -12,6 +12,11 @@ export const createWorkerSchema = z.object({
   phone: phone10Schema,
   password: z.string().min(8, 'Password must be at least 8 characters'),
   adminId: z.string().uuid().optional(),
+  localityIds: z.array(z.string().uuid()).optional(),
+});
+
+export const assignWorkerLocalitiesSchema = z.object({
+  localityIds: z.array(z.string().uuid()),
 });
 
 export const updateWorkerSchema = z.object({

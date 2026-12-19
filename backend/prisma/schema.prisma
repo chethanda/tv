@@ -73,6 +73,7 @@ model User {
   parentAdmin         User?                 @relation("AdminWorkers", fields: [parentAdminId], references: [id])
   workers             User[]                @relation("AdminWorkers")
   adminLocalities     AdminLocality[]
+  workerLocalities    WorkerLocality[]
   ownedCustomers      Customer[]            @relation("AdminOwnedCustomers")
   collectedPayments   Payment[]             @relation("CollectorPayments")
   adminPayments       Payment[]             @relation("AdminPayments")
@@ -108,9 +109,10 @@ model Locality {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  area            Area?                 @relation(fields: [areaId], references: [id])
-  adminLocalities AdminLocality[]
-  customers       Customer[]
+  area             Area?                 @relation(fields: [areaId], references: [id])
+  adminLocalities  AdminLocality[]
+  workerLocalities WorkerLocality[]
+  customers        Customer[]
   importBatches   CustomerImportBatch[]
 
   @@index([isActive])
@@ -130,6 +132,20 @@ model AdminLocality {
   @@unique([adminId, localityId])
   @@index([localityId])
   @@map("admin_localities")
+}
+
+model WorkerLocality {
+  id         String   @id @default(uuid()) @db.Uuid
+  workerId   String   @map("worker_id") @db.Uuid
+  localityId String   @map("locality_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  worker   User     @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  locality Locality @relation(fields: [localityId], references: [id], onDelete: Cascade)
+
+  @@unique([workerId, localityId])
+  @@index([localityId])
+  @@map("worker_localities")
 }
 
 model Customer {

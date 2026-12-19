@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { AppCard } from '../../components/AppCard';
 import { DateRangeBar } from '../../components/DateRangeBar';
 import { StatCard } from '../../components/StatCard';
-import { ErrorView, LoadingView } from '../../components/StateViews';
+import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
 import { StatusBadge } from '../../components/StatusBadge';
 import { colors, radius, spacing } from '../../config/theme';
 import { extractErrorMessage } from '../../services/apiClient';
@@ -44,6 +44,32 @@ export function WorkerDashboardScreen() {
   if (error && !data) return <ErrorView message={error} onRetry={load} />;
 
   const s = data.summary;
+  const hasAssignedLocalities =
+    s.assignedLocalitiesCount !== undefined
+      ? s.assignedLocalitiesCount > 0
+      : s.assignedCustomerCount > 0;
+
+  if (!hasAssignedLocalities) {
+    return (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingBottom: 28 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              load();
+            }}
+          />
+        }>
+        <EmptyView
+          title="No localities assigned"
+          subtitle="You do not have any localities assigned yet. Ask your Admin to assign localities to view customers and collect payments."
+        />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView

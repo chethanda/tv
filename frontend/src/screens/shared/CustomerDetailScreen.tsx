@@ -11,10 +11,10 @@ import { ErrorView, LoadingView } from '../../components/StateViews';
 import { StatusBadge } from '../../components/StatusBadge';
 import { colors, radius, spacing } from '../../config/theme';
 import { extractErrorMessage } from '../../services/apiClient';
-import { customersApi } from '../../services/endpoints';
+import { customersApi, paymentsApi } from '../../services/endpoints';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { showToast } from '../../store/uiSlice';
-import { CustomerDetail } from '../../types/models';
+import { CustomerDetail, PaymentItem } from '../../types/models';
 import { dialCustomerPhone, sanitizeDialNumber } from '../../utils/phoneCall';
 
 export function CustomerDetailScreen() {
@@ -35,6 +35,8 @@ export function CustomerDetailScreen() {
     'FREEZE' | 'UNFREEZE' | 'REMOVE' | 'RESTORE' | null
   >(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState<PaymentItem | null>(null);
+  const [reversingPayment, setReversingPayment] = useState(false);
 
   const load = useCallback(async (paymentsPage = 1, appendPayments = false) => {
     try {
@@ -101,6 +103,21 @@ export function CustomerDetailScreen() {
       dispatch(showToast({ message: extractErrorMessage(err), type: 'error' }));
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleReverseConfirm = async (reason?: string) => {
+    if (!reverseTarget || !reason) return;
+    try {
+      setReversingPayment(true);
+      await paymentsApi.reverse(reverseTarget.id, reason);
+      setReverseTarget(null);
+      dispatch(showToast({ message: 'Payment reversed and marked not paid.', type: 'success' }));
+      load(1, false);
+    } catch (err) {
+      dispatch(showToast({ message: extractErrorMessage(err), type: 'error' }));
+    } finally {
+      setReversingPayment(false);
     }
   };
 
@@ -339,6 +356,16 @@ export function CustomerDetailScreen() {
                     />
                   </View>
                 ) : null}
+                {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && !p.isReversed ? (
+                  <View style={{ marginTop: 8 }}>
+                    <AppButton
+                      title="Reverse Payment"
+                      variant="danger"
+                      style={{ minHeight: 34, paddingVertical: 5 }}
+                      onPress={() => setReverseTarget(p)}
+                    />
+                  </View>
+                ) : null}
               </View>
             ))}
             {customer.paymentsHasMore ? (
@@ -394,6 +421,19 @@ export function CustomerDetailScreen() {
         loading={actionLoading}
         onCancel={() => setLifecycleAction(null)}
         onConfirm={handleLifecycleConfirm}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(reverseTarget)}
+        title="Reverse Payment"
+        message={`Reverse ₹${reverseTarget?.amount ?? 0} for ${customer.userName}? This marks the payment as not paid, reopens the due balance, and records an audit entry.`}
+        confirmLabel="Confirm Reversal"
+        requireReason
+        reasonPlaceholder="Mandatory reason for reversal (min 5 chars)..."
+        danger
+        loading={reversingPayment}
+        onCancel={() => setReverseTarget(null)}
+        onConfirm={handleReverseConfirm}
       />
 
       <ReceiptPhotoModal

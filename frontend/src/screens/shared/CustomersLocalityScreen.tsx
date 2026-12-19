@@ -50,44 +50,50 @@ export function CustomersLocalityScreen() {
   if (loading) return <LoadingView message="Loading localities..." />;
   if (error) return <ErrorView message={error} onRetry={load} />;
 
+  const workerHasNoLocalities = userRole === 'WORKER' && groups.length === 0 && !search;
+
   return (
     <View style={styles.container}>
-      <SearchBar
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Filter localities by name..."
-      />
+      {!workerHasNoLocalities ? (
+        <>
+          <SearchBar
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Filter localities by name..."
+          />
 
-      <TouchableOpacity activeOpacity={0.75} onPress={() => setDateModalVisible(true)}>
-        <Text style={styles.periodHint}>
-          Period: {dateRange.startDate} to {dateRange.endDate} • Tap to change dates
-        </Text>
-      </TouchableOpacity>
-      <CustomDateRangeModal visible={dateModalVisible} onClose={() => setDateModalVisible(false)} />
+          <TouchableOpacity activeOpacity={0.75} onPress={() => setDateModalVisible(true)}>
+            <Text style={styles.periodHint}>
+              Period: {dateRange.startDate} to {dateRange.endDate} • Tap to change dates
+            </Text>
+          </TouchableOpacity>
+          <CustomDateRangeModal visible={dateModalVisible} onClose={() => setDateModalVisible(false)} />
 
-      <View style={styles.topActions}>
-        <AppButton
-          title="Search All"
-          variant="outline"
-          onPress={() => navigation.navigate('CustomerList', { localityName: 'All Localities' })}
-          style={{ flex: 1 }}
-        />
-        {userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' ? (
-          <>
+          <View style={styles.topActions}>
             <AppButton
-              title="+ New"
-              onPress={() => navigation.navigate('CustomerEdit', { mode: 'create' })}
+              title="Search All"
+              variant="outline"
+              onPress={() => navigation.navigate('CustomerList', { localityName: 'All Localities' })}
               style={{ flex: 1 }}
             />
-            <AppButton
-              title="Excel"
-              variant="secondary"
-              onPress={() => navigation.navigate('ExcelUpload')}
-              style={{ flex: 1 }}
-            />
-          </>
-        ) : null}
-      </View>
+            {userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' ? (
+              <>
+                <AppButton
+                  title="+ New"
+                  onPress={() => navigation.navigate('CustomerEdit', { mode: 'create' })}
+                  style={{ flex: 1 }}
+                />
+                <AppButton
+                  title="Excel"
+                  variant="secondary"
+                  onPress={() => navigation.navigate('ExcelUpload')}
+                  style={{ flex: 1 }}
+                />
+              </>
+            ) : null}
+          </View>
+        </>
+      ) : null}
 
       <FlatList
         data={groups}
@@ -103,8 +109,12 @@ export function CustomersLocalityScreen() {
         }
         ListEmptyComponent={
           <EmptyView
-            title="No localities found"
-            subtitle="Localities assigned to your account will appear here."
+            title={userRole === 'WORKER' ? 'No localities assigned' : 'No localities found'}
+            subtitle={
+              userRole === 'WORKER'
+                ? 'Ask your admin to assign localities to your account.'
+                : 'Localities assigned to your account will appear here.'
+            }
           />
         }
         renderItem={({ item }) => (

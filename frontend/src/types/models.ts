@@ -191,6 +191,7 @@ export interface WorkerItem {
   isActive: boolean;
   parentAdminId: string | null;
   parentAdmin?: { id: string; name: string; email: string | null } | null;
+  localities?: { id: string; name: string }[];
   monthlyCollected: number;
   monthlyPaymentsCount: number;
   createdAt: string;

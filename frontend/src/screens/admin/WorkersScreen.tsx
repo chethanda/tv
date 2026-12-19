@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -18,15 +19,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FormInput } from '../../components/AppInput';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
 import { StatusBadge } from '../../components/StatusBadge';
 import { colors, radius, spacing } from '../../config/theme';
 import { extractErrorMessage } from '../../services/apiClient';
-import { workersApi } from '../../services/endpoints';
+import { localitiesApi, workersApi } from '../../services/endpoints';
 import { useAppDispatch } from '../../store/store';
 import { showToast } from '../../store/uiSlice';
-import { WorkerItem } from '../../types/models';
+import { LocalitySummary, WorkerItem } from '../../types/models';
 
 const workerSchema = z.object({
   name: z.string().trim().min(2, 'Name is required'),
@@ -41,11 +43,19 @@ export function WorkersScreen() {
   const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
   const [workers, setWorkers] = useState<WorkerItem[]>([]);
+  const [adminLocalities, setAdminLocalities] = useState<LocalitySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [createVisible, setCreateVisible] = useState(false);
+  const [createLocalityIds, setCreateLocalityIds] = useState<string[]>([]);
+  const [assignTarget, setAssignTarget] = useState<WorkerItem | null>(null);
+  const [assignSelectedIds, setAssignSelectedIds] = useState<string[]>([]);
+  const [removeTarget, setRemoveTarget] = useState<{
+    worker: WorkerItem;
+    locality: { id: string; name: string };
+  } | null>(null);
   const [resetTarget, setResetTarget] = useState<WorkerItem | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [saving, setSaving] = useState(false);
@@ -63,8 +73,14 @@ export function WorkersScreen() {
   const load = useCallback(async () => {
     try {
       setError(null);
-      const res = await workersApi.list({ limit: 50 });
-      setWorkers(res.data.data);
+      const [workersRes, localitiesRes] = await Promise.all([
+        workersApi.list({ limit: 50 }),
+        localitiesApi.list({ isActive: 'true' }).catch(() => null),
+      ]);
+      setWorkers(workersRes.data.data);
+      if (localitiesRes?.data?.data) {
+        setAdminLocalities(localitiesRes.data.data);
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -79,6 +95,9 @@ export function WorkersScreen() {
     }, [load]),
   );
 
+  const toggleId = (list: string[], id: string) =>
+    list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+
   const onCreate = async (values: WorkerForm) => {
     try {
       setSaving(true);
@@ -87,10 +106,47 @@ export function WorkersScreen() {
         email: values.email?.trim() ? values.email.trim() : null,
         phone: values.phone,
         password: values.password,
+        localityIds: createLocalityIds,
       });
       setCreateVisible(false);
+      setCreateLocalityIds([]);
       reset();
       dispatch(showToast({ message: 'Worker created successfully', type: 'success' }));
+      load();
+    } catch (err) {
+      dispatch(showToast({ message: extractErrorMessage(err), type: 'error' }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openAssignModal = (worker: WorkerItem) => {
+    setAssignTarget(worker);
+    setAssignSelectedIds((worker.localities ?? []).map((l) => l.id));
+  };
+
+  const onSaveLocalities = async () => {
+    if (!assignTarget) return;
+    try {
+      setSaving(true);
+      await workersApi.assignLocalities(assignTarget.id, assignSelectedIds);
+      setAssignTarget(null);
+      dispatch(showToast({ message: 'Worker localities updated', type: 'success' }));
+      load();
+    } catch (err) {
+      dispatch(showToast({ message: extractErrorMessage(err), type: 'error' }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onConfirmRemoveLocality = async () => {
+    if (!removeTarget) return;
+    try {
+      setSaving(true);
+      await workersApi.removeLocality(removeTarget.worker.id, removeTarget.locality.id);
+      setRemoveTarget(null);
+      dispatch(showToast({ message: 'Assigned locality removed', type: 'success' }));
       load();
     } catch (err) {
       dispatch(showToast({ message: extractErrorMessage(err), type: 'error' }));
@@ -147,13 +203,46 @@ export function WorkersScreen() {
             <Text style={styles.stats}>
               This Month: ₹{item.monthlyCollected} ({item.monthlyPaymentsCount} payments)
             </Text>
+
+            <View style={styles.localitiesSection}>
+              <Text style={styles.localitiesLabel}>Assigned Localities:</Text>
+              {(item.localities ?? []).length === 0 ? (
+                <Text style={styles.noLocalitiesText}>
+                  No localities assigned yet. Tap "Assign Localities" below.
+                </Text>
+              ) : (
+                <View style={styles.chipWrap}>
+                  {(item.localities ?? []).map((loc) => (
+                    <View key={loc.id} style={styles.assignedChip}>
+                      <Text style={styles.assignedChipText}>{loc.name}</Text>
+                      <TouchableOpacity
+                        accessibilityLabel={`Remove ${loc.name} from ${item.name}`}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        onPress={() => setRemoveTarget({ worker: item, locality: loc })}
+                        style={styles.chipRemoveBtn}>
+                        <Text style={styles.chipRemoveText}>×</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+
             <View style={[styles.actions, { marginTop: 10 }]}>
+              <AppButton
+                title="Assign Localities"
+                variant="outline"
+                style={styles.smallBtn}
+                onPress={() => openAssignModal(item)}
+              />
               <AppButton
                 title="Reset Password"
                 variant="outline"
                 style={styles.smallBtn}
                 onPress={() => { setResetTarget(item); setNewPassword(''); }}
               />
+            </View>
+            <View style={[styles.actions, { marginTop: 8 }]}>
               <AppButton
                 title={item.isActive ? 'Deactivate' : 'Activate'}
                 variant={item.isActive ? 'danger' : 'secondary'}
@@ -204,14 +293,109 @@ export function WorkersScreen() {
                 showPasswordToggle
                 error={errors.password?.message}
               />
+
+              <Text style={styles.localitiesLabel}>Assign Localities (Optional)</Text>
+              {adminLocalities.length === 0 ? (
+                <Text style={styles.noLocalitiesText}>No localities available yet.</Text>
+              ) : (
+                <View style={[styles.chipWrap, { marginBottom: spacing.sm }]}>
+                  {adminLocalities.map((loc) => {
+                    const selected = createLocalityIds.includes(loc.id);
+                    return (
+                      <TouchableOpacity
+                        key={loc.id}
+                        activeOpacity={0.8}
+                        onPress={() => setCreateLocalityIds((prev) => toggleId(prev, loc.id))}
+                        style={[styles.selectChip, selected && styles.selectChipActive]}>
+                        <Text style={[styles.selectChipText, selected && styles.selectChipTextActive]}>
+                          {loc.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
               <View style={[styles.actions, { marginTop: spacing.md }]}>
-                <AppButton title="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => setCreateVisible(false)} />
+                <AppButton
+                  title="Cancel"
+                  variant="outline"
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    setCreateVisible(false);
+                    setCreateLocalityIds([]);
+                  }}
+                />
                 <AppButton title="Create Worker" loading={saving} style={{ flex: 1 }} onPress={handleSubmit(onCreate)} />
               </View>
             </ScrollView>
           </KeyboardAvoidingView>
         </View>
       </Modal>
+
+      <Modal visible={Boolean(assignTarget)} transparent animationType="fade" onRequestClose={() => setAssignTarget(null)}>
+        <View style={styles.backdrop}>
+          <View style={styles.dialog}>
+            <Text style={styles.modalTitle}>Assign Localities: {assignTarget?.name}</Text>
+            <Text style={styles.modalSubtitle}>
+              Tap to assign or unassign localities ({assignSelectedIds.length} selected)
+            </Text>
+
+            {adminLocalities.length === 0 ? (
+              <Text style={styles.noLocalitiesText}>
+                You do not have any active localities assigned yet.
+              </Text>
+            ) : (
+              <>
+                <View style={styles.quickActionRow}>
+                  <TouchableOpacity
+                    onPress={() => setAssignSelectedIds(adminLocalities.map((l) => l.id))}
+                    style={styles.quickLinkBtn}>
+                    <Text style={styles.quickLinkText}>Select All</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setAssignSelectedIds([])}
+                    style={styles.quickLinkBtn}>
+                    <Text style={[styles.quickLinkText, { color: colors.danger }]}>Remove All</Text>
+                  </TouchableOpacity>
+                </View>
+                <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={styles.chipWrap}>
+                  {adminLocalities.map((loc) => {
+                    const selected = assignSelectedIds.includes(loc.id);
+                    return (
+                      <TouchableOpacity
+                        key={loc.id}
+                        activeOpacity={0.8}
+                        onPress={() => setAssignSelectedIds((prev) => toggleId(prev, loc.id))}
+                        style={[styles.selectChip, selected && styles.selectChipActive]}>
+                        <Text style={[styles.selectChipText, selected && styles.selectChipTextActive]}>
+                          {loc.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
+
+            <View style={[styles.actions, { marginTop: spacing.md }]}>
+              <AppButton title="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => setAssignTarget(null)} disabled={saving} />
+              <AppButton title="Save" loading={saving} style={{ flex: 1 }} onPress={onSaveLocalities} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <ConfirmDialog
+        visible={Boolean(removeTarget)}
+        title="Remove Assigned Locality"
+        message={`Remove locality "${removeTarget?.locality.name ?? ''}" from ${removeTarget?.worker.name ?? ''}? They will no longer see customers or collect payments in this locality until reassigned.`}
+        confirmLabel="Remove"
+        danger
+        loading={saving}
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={onConfirmRemoveLocality}
+      />
 
       <Modal visible={Boolean(resetTarget)} transparent animationType="fade" onRequestClose={() => setResetTarget(null)}>
         <KeyboardAvoidingView
@@ -258,4 +442,48 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: spacing.lg },
   dialog: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, color: colors.text, marginBottom: spacing.md },
+  localitiesSection: { marginTop: 8 },
+  localitiesLabel: { fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 },
+  noLocalitiesText: { fontSize: 12, color: colors.textMuted, fontStyle: 'italic', marginBottom: 4 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  assignedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primaryLight,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    paddingLeft: 10,
+    paddingRight: 6,
+    paddingVertical: 4,
+    gap: 6,
+  },
+  assignedChipText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  chipRemoveBtn: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipRemoveText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', lineHeight: 14 },
+  selectChip: {
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  selectChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  selectChipText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
+  selectChipTextActive: { color: '#FFFFFF' },
+  modalSubtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm },
+  quickActionRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.sm },
+  quickLinkBtn: { paddingVertical: 4 },
+  quickLinkText: { fontSize: 12, fontWeight: '700', color: colors.primary },
 });

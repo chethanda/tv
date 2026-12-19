@@ -224,23 +224,42 @@ export async function recordPayment(
 }
 
 export async function reversePayment(actor: AuthUser, paymentId: string, reason: string) {
-  if (actor.role !== UserRole.SUPER_ADMIN) {
-    throw new ForbiddenError('Only Super Admin can reverse a payment');
+  if (actor.role !== UserRole.SUPER_ADMIN && actor.role !== UserRole.ADMIN) {
+    throw new ForbiddenError('Only Super Admin or Admin can reverse a payment');
   }
 
   const existing = await prisma.payment.findUnique({
     where: { id: paymentId },
-    include: { customer: { select: { id: true, userName: true } } },
+    include: {
+      customer: {
+        select: { id: true, userName: true, localityId: true, adminId: true },
+      },
+    },
   });
   if (!existing) throw new NotFoundError('Payment not found');
+
+  if (actor.role === UserRole.ADMIN) {
+    await assertCustomerAccessible(actor, existing.customer.localityId, existing.customer.adminId);
+    if (existing.adminId && existing.adminId !== actor.id) {
+      throw new ForbiddenError('You can only reverse payments belonging to your customers or workers');
+    }
+  }
+
   if (existing.isReversed) {
     throw new BadRequestError('This payment has already been reversed');
   }
 
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.payment.update({
-      where: { id: paymentId },
+    const claimed = await tx.payment.updateMany({
+      where: { id: paymentId, isReversed: false },
       data: { isReversed: true },
+    });
+    if (claimed.count === 0) {
+      throw new BadRequestError('This payment has already been reversed');
+    }
+
+    const updated = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
     });
 
     const reversal = await tx.paymentReversal.create({
@@ -323,7 +342,10 @@ export async function listPayments(
   const accessibleIds = await getAccessibleLocalityIds(actor);
 
   if (accessibleIds && accessibleIds.length === 0) {
-    return { items: [], meta: buildPaginationMeta(page, limit, 0) };
+    return {
+      items: [],
+      meta: { ...buildPaginationMeta(page, limit, 0), totalCollectedAmount: 0 },
+    };
   }
   if (query.localityId && accessibleIds !== null && !accessibleIds.includes(query.localityId)) {
     throw new ForbiddenError('You do not have access to this locality');

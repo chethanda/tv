@@ -76,6 +76,13 @@ export async function seedTestFixtures() {
     },
   });
 
+  await prisma.workerLocality.createMany({
+    data: [
+      { workerId: worker1.id, localityId: localities['ARCH_ROAD'].id },
+      { workerId: worker1.id, localityId: localities['RAJAJINAGAR'].id },
+    ],
+  });
+
   const sampleCustomers = [
     { slNo: '1', userName: 'SHIVU', phNumber: '9845011111', vcNumber1: 'T12345', vcNumber2: 'T12345', networkId: 'NET101', packName: 'KANNADA HD PACK', locality: 'ARCH_ROAD', price: 350 },
     { slNo: '2', userName: 'LAKSHMI DEVI', phNumber: '9845022222', vcNumber1: 'T12346', vcNumber2: 'T12347', networkId: 'NET101', packName: 'FAMILY BASE PACK', locality: 'ARCH_ROAD', price: 250 },

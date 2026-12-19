@@ -89,9 +89,19 @@ export const workersApi = {
     phone: string;
     password: string;
     adminId?: string;
+    localityIds?: string[];
   }) => apiClient.post<{ data: WorkerItem }>('/workers', payload),
   update: (id: string, payload: { name?: string; email?: string | null; phone?: string }) =>
     apiClient.put(`/workers/${id}`, payload),
+  assignLocalities: (id: string, localityIds: string[]) =>
+    apiClient.put<{ data: { id: string; name: string; localities: { id: string; name: string }[] } }>(
+      `/workers/${id}/localities`,
+      { localityIds },
+    ),
+  removeLocality: (id: string, localityId: string) =>
+    apiClient.delete<{ data: { id: string; name: string; localities: { id: string; name: string }[] } }>(
+      `/workers/${id}/localities/${localityId}`,
+    ),
   toggleStatus: (id: string, isActive: boolean) =>
     apiClient.patch(`/workers/${id}/status`, { isActive }),
   resetPassword: (id: string, newPassword: string) =>

@@ -524,10 +524,34 @@ async function getWorkerDashboard(
   activeBillingMonth: string | null,
 ) {
   const localityIds = (await getAccessibleLocalityIds(actor)) ?? [];
+  const hasScope = localityIds.length > 0 && Boolean(actor.parentAdminId);
+  if (!hasScope) {
+    return {
+      role: UserRole.WORKER,
+      dateRange: { startDate: startIso, endDate: endIso },
+      summary: {
+        assignedLocalitiesCount: 0,
+        assignedCustomerCount: 0,
+        paidCustomers: 0,
+        partiallyPaidCustomers: 0,
+        unpaidCustomers: 0,
+        pendingCustomers: 0,
+        expectedCollection: 0,
+        teamCollected: 0,
+        todayCollection: 0,
+        todayPaymentsCount: 0,
+        monthlyCollection: 0,
+        monthlyPaymentsCount: 0,
+        rangeCollection: 0,
+        rangePaymentsCount: 0,
+      },
+      recentTransactions: [],
+    };
+  }
+
   const { start: todayStart, end: todayEnd } = getDayBoundsInTimezone();
   const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone();
-  const hasScope = localityIds.length > 0 && Boolean(actor.parentAdminId);
-  const scopeSql = hasScope ? buildAdminCustomerScopeSql(actor.parentAdminId!, localityIds) : null;
+  const scopeSql = buildAdminCustomerScopeSql(actor.parentAdminId!, localityIds);
   const activeMonthLimitSql = activeBillingMonth
     ? Prisma.sql`AND b.billing_month <= ${activeBillingMonth}`
     : Prisma.sql`AND FALSE`;
@@ -660,6 +684,7 @@ async function getWorkerDashboard(
     role: UserRole.WORKER,
     dateRange: { startDate: startIso, endDate: endIso },
     summary: {
+      assignedLocalitiesCount: localityIds.length,
       assignedCustomerCount: Number(counts.assignedCustomerCount),
       paidCustomers: Number(counts.paidCustomers),
       partiallyPaidCustomers: Number(counts.partiallyPaidCustomers),

@@ -73,12 +73,11 @@ export function CollectPaymentScreen() {
   const {
     control,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema) as any,
     defaultValues: {
-      amount: outstandingAmount > 0 ? outstandingAmount : price,
+      amount: '' as unknown as number,
       referenceId: '',
       remarks: '',
     },
@@ -92,8 +91,6 @@ export function CollectPaymentScreen() {
         if (!mounted) return;
         const detail = res.data.data;
         setCustomerDetail(detail);
-        const liveDue = detail.totalDue ?? detail.outstandingAmount;
-        setValue('amount', liveDue > 0 ? liveDue : 0);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -116,7 +113,7 @@ export function CollectPaymentScreen() {
     return () => {
       mounted = false;
     };
-  }, [customerId, setValue]);
+  }, [customerId]);
 
   const handlePickPhoto = async (source: 'camera' | 'gallery') => {
     try {
@@ -239,6 +236,7 @@ export function CollectPaymentScreen() {
             control={control}
             name="amount"
             label="Amount Collected (₹) — Partial payments allowed"
+            placeholder={liveTotalDue > 0 ? `Enter amount (Due: ₹${liveTotalDue})` : 'Enter amount'}
             keyboardType="numeric"
             error={errors.amount?.message}
           />

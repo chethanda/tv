@@ -44,6 +44,7 @@ describe('Cable TV System — End-to-End PostgreSQL Integration Tests', () => {
         payments,
         customer_vc_numbers,
         customers,
+        worker_localities,
         admin_localities,
         localities,
         areas,
@@ -438,18 +439,18 @@ describe('Cable TV System — End-to-End PostgreSQL Integration Tests', () => {
     expect(statuses).toEqual([201, 409]);
     recordedPaymentId = p1.status === 201 ? p1.body.data.id : p2.body.data.id;
 
-    // Worker and Admin cannot reverse payments
+    // Worker and cross-Admin cannot reverse payments
     const workerRev = await request(app)
       .post(`/api/payments/${recordedPaymentId}/reverse`)
       .set('Authorization', `Bearer ${worker1Token}`)
       .send({ reason: 'Unauthorized test' });
     expect(workerRev.status).toBe(403);
 
-    const adminRev = await request(app)
+    const crossAdminRev = await request(app)
       .post(`/api/payments/${recordedPaymentId}/reverse`)
-      .set('Authorization', `Bearer ${admin1Token}`)
-      .send({ reason: 'Admin should not reverse' });
-    expect(adminRev.status).toBe(403);
+      .set('Authorization', `Bearer ${admin2Token}`)
+      .send({ reason: 'Cross-admin should not reverse' });
+    expect(crossAdminRev.status).toBe(403);
 
     // Super Admin can reverse with mandatory reason
     const saRev = await request(app)
@@ -482,6 +483,20 @@ describe('Cable TV System — End-to-End PostgreSQL Integration Tests', () => {
       .get(`/api/payments/${photoPay.body.data.id}/photo`)
       .set('Authorization', `Bearer ${admin2Token}`);
     expect(crossPhotoFetch.status).toBe(403);
+
+    // Admin 1 can reverse their own / worker's payment when customer has not paid
+    const admin1Rev = await request(app)
+      .post(`/api/payments/${photoPay.body.data.id}/reverse`)
+      .set('Authorization', `Bearer ${admin1Token}`)
+      .send({ reason: 'Customer has not actually paid' });
+    expect(admin1Rev.status).toBe(200);
+    expect(admin1Rev.body.data.isReversed).toBe(true);
+
+    const doubleRev = await request(app)
+      .post(`/api/payments/${photoPay.body.data.id}/reverse`)
+      .set('Authorization', `Bearer ${admin1Token}`)
+      .send({ reason: 'Duplicate reverse attempt' });
+    expect(doubleRev.status).toBe(400);
   });
 
   it('9. Serves role-scoped Dashboards, Reports, Excel/CSV Exports, and Audit Logs', async () => {

@@ -102,14 +102,28 @@ export async function getAccessibleLocalityIds(user: AuthUser): Promise<string[]
     return null;
   }
 
-  const targetAdminId = user.role === UserRole.ADMIN ? user.id : user.parentAdminId;
-  if (!targetAdminId) {
-    return [];
+  if (user.role === UserRole.WORKER) {
+    if (!user.parentAdminId) {
+      return [];
+    }
+
+    const workerAssignments = await prisma.workerLocality.findMany({
+      where: {
+        workerId: user.id,
+        locality: {
+          isActive: true,
+          adminLocalities: { some: { adminId: user.parentAdminId } },
+        },
+      },
+      select: { localityId: true },
+    });
+
+    return workerAssignments.map((a) => a.localityId);
   }
 
   const assignments = await prisma.adminLocality.findMany({
     where: {
-      adminId: targetAdminId,
+      adminId: user.id,
       locality: { isActive: true },
     },
     select: { localityId: true },

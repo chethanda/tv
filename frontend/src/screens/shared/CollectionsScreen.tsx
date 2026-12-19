@@ -256,7 +256,7 @@ export function CollectionsScreen() {
               </View>
             ) : null}
 
-            {userRole === 'SUPER_ADMIN' && !item.isReversed ? (
+            {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && !item.isReversed ? (
               <View style={{ marginTop: 10 }}>
                 <AppButton
                   title="Reverse Payment"
@@ -274,7 +274,7 @@ export function CollectionsScreen() {
       <ConfirmDialog
         visible={Boolean(reverseTarget)}
         title="Reverse Payment"
-        message={`Reverse ₹${reverseTarget?.amount ?? 0} for ${reverseTarget?.customer?.userName ?? ''}? This preserves the ledger and records an audit entry.`}
+        message={`Reverse ₹${reverseTarget?.amount ?? 0} for ${reverseTarget?.customer?.userName ?? ''}? This marks the payment as not paid, reopens the customer's due balance, and records an audit entry.`}
         confirmLabel="Confirm Reversal"
         requireReason
         reasonPlaceholder="Mandatory reason for reversal (min 5 chars)..."

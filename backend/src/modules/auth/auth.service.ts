@@ -183,12 +183,23 @@ export async function getUserProfile(userId: string) {
   }
 
   let localities = user.adminLocalities.map((al) => al.locality);
-  if (user.role === UserRole.WORKER && user.parentAdminId) {
-    const parentAssignments = await prisma.adminLocality.findMany({
-      where: { adminId: user.parentAdminId, locality: { isActive: true } },
-      select: { locality: { select: { id: true, name: true, isActive: true } } },
-    });
-    localities = parentAssignments.map((al) => al.locality);
+  if (user.role === UserRole.WORKER) {
+    if (user.parentAdminId) {
+      const workerAssignments = await prisma.workerLocality.findMany({
+        where: {
+          workerId: user.id,
+          locality: {
+            isActive: true,
+            adminLocalities: { some: { adminId: user.parentAdminId } },
+          },
+        },
+        select: { locality: { select: { id: true, name: true, isActive: true } } },
+        orderBy: { locality: { name: 'asc' } },
+      });
+      localities = workerAssignments.map((wl) => wl.locality);
+    } else {
+      localities = [];
+    }
   }
 
   return {

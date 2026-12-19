@@ -59,3 +59,29 @@ export async function resetPassword(req: Request, res: Response, next: NextFunct
     next(err);
   }
 }
+
+export async function assignLocalities(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await workersService.assignWorkerLocalities(
+      req.user!,
+      String(req.params.id),
+      req.body.localityIds,
+    );
+    return sendSuccess(res, result, 'Worker localities updated successfully');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeLocality(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await workersService.removeWorkerLocality(
+      req.user!,
+      String(req.params.id),
+      String(req.params.localityId),
+    );
+    return sendSuccess(res, result, 'Assigned locality removed from worker');
+  } catch (err) {
+    next(err);
+  }
+}

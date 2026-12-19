@@ -13,6 +13,34 @@ function assertWorkerAccess(actor: AuthUser, workerParentAdminId: string | null)
   throw new ForbiddenError('You can only manage workers assigned to you');
 }
 
+async function validateWorkerLocalitiesForAdmin(
+  tx: Prisma.TransactionClient,
+  parentAdminId: string,
+  localityIds: string[],
+) {
+  if (localityIds.length === 0) return [];
+
+  const assigned = await tx.adminLocality.findMany({
+    where: {
+      adminId: parentAdminId,
+      localityId: { in: localityIds },
+      locality: { isActive: true },
+    },
+    select: {
+      locality: { select: { id: true, name: true } },
+    },
+    orderBy: { locality: { name: 'asc' } },
+  });
+
+  if (assigned.length !== localityIds.length) {
+    throw new ForbiddenError(
+      "One or more selected localities are inactive or not assigned to this worker's admin",
+    );
+  }
+
+  return assigned.map((item) => item.locality);
+}
+
 export async function listWorkers(
   actor: AuthUser,
   query: { page?: unknown; limit?: unknown; q?: string; adminId?: string; isActive?: string },
@@ -59,6 +87,19 @@ export async function listWorkers(
         parentAdminId: true,
         createdAt: true,
         parentAdmin: { select: { id: true, name: true, email: true } },
+        workerLocalities: {
+          where: { locality: { isActive: true } },
+          select: {
+            locality: {
+              select: {
+                id: true,
+                name: true,
+                adminLocalities: { select: { adminId: true } },
+              },
+            },
+          },
+          orderBy: { locality: { name: 'asc' } },
+        },
       },
     }),
     prisma.user.count({ where }),
@@ -86,8 +127,15 @@ export async function listWorkers(
     ]),
   );
 
-  const items = workers.map((w) => ({
+  const items = workers.map(({ workerLocalities, ...w }) => ({
     ...w,
+    localities: workerLocalities
+      .filter((wl) =>
+        w.parentAdminId
+          ? wl.locality.adminLocalities.some((al) => al.adminId === w.parentAdminId)
+          : false,
+      )
+      .map((wl) => ({ id: wl.locality.id, name: wl.locality.name })),
     monthlyCollected: statsMap.get(w.id)?.monthlyCollected ?? 0,
     monthlyPaymentsCount: statsMap.get(w.id)?.monthlyPaymentsCount ?? 0,
   }));
@@ -113,9 +161,16 @@ export async function getWorkerById(actor: AuthUser, workerId: string) {
           name: true,
           email: true,
           adminLocalities: {
+            where: { locality: { isActive: true } },
             select: { locality: { select: { id: true, name: true } } },
+            orderBy: { locality: { name: 'asc' } },
           },
         },
+      },
+      workerLocalities: {
+        where: { locality: { isActive: true } },
+        select: { locality: { select: { id: true, name: true } } },
+        orderBy: { locality: { name: 'asc' } },
       },
     },
   });
@@ -144,6 +199,10 @@ export async function getWorkerById(actor: AuthUser, workerId: string) {
     }),
   ]);
 
+  const parentLocalityIds = new Set(
+    worker.parentAdmin?.adminLocalities.map((al) => al.locality.id) ?? [],
+  );
+
   return {
     id: worker.id,
     name: worker.name,
@@ -152,6 +211,9 @@ export async function getWorkerById(actor: AuthUser, workerId: string) {
     isActive: worker.isActive,
     parentAdminId: worker.parentAdminId,
     parentAdmin: worker.parentAdmin ? { id: worker.parentAdmin.id, name: worker.parentAdmin.name, email: worker.parentAdmin.email } : null,
+    localities: worker.workerLocalities
+      .map((wl) => wl.locality)
+      .filter((loc) => parentLocalityIds.has(loc.id)),
     inheritedLocalities: worker.parentAdmin?.adminLocalities.map((al) => al.locality) ?? [],
     stats: {
       todayCollected: Number(todayAgg._sum.amount ?? 0),
@@ -167,7 +229,14 @@ export async function getWorkerById(actor: AuthUser, workerId: string) {
 
 export async function createWorker(
   actor: AuthUser,
-  input: { name: string; email?: string | null; phone: string; password: string; adminId?: string },
+  input: {
+    name: string;
+    email?: string | null;
+    phone: string;
+    password: string;
+    adminId?: string;
+    localityIds?: string[];
+  },
 ) {
   const parentAdminId = actor.role === UserRole.ADMIN ? actor.id : input.adminId;
   if (!parentAdminId) {
@@ -198,8 +267,15 @@ export async function createWorker(
     );
   }
 
+  const uniqueLocalityIds = Array.from(new Set(input.localityIds ?? []));
   const passwordHash = await argon2.hash(input.password);
   const worker = await prisma.$transaction(async (tx) => {
+    const assignedLocalities = await validateWorkerLocalitiesForAdmin(
+      tx,
+      parentAdminId,
+      uniqueLocalityIds,
+    );
+
     const created = await tx.user.create({
       data: {
         name: input.name,
@@ -222,6 +298,12 @@ export async function createWorker(
       },
     });
 
+    if (uniqueLocalityIds.length > 0) {
+      await tx.workerLocality.createMany({
+        data: uniqueLocalityIds.map((localityId) => ({ workerId: created.id, localityId })),
+      });
+    }
+
     await recordAuditLog(
       {
         actorId: actor.id,
@@ -229,12 +311,17 @@ export async function createWorker(
         entityType: 'WORKER',
         entityId: created.id,
         action: 'CREATE_WORKER',
-        newValues: { name: created.name, email: created.email, parentAdminId },
+        newValues: {
+          name: created.name,
+          email: created.email,
+          parentAdminId,
+          localityIds: uniqueLocalityIds,
+        },
       },
       tx,
     );
 
-    return created;
+    return { ...created, localities: assignedLocalities };
   }, TX_OPTIONS.default);
 
   return worker;
@@ -349,4 +436,107 @@ export async function resetWorkerPassword(actor: AuthUser, workerId: string, new
       tx,
     );
   }, TX_OPTIONS.default);
+}
+
+export async function assignWorkerLocalities(
+  actor: AuthUser,
+  workerId: string,
+  localityIds: string[],
+) {
+  const existing = await prisma.user.findFirst({
+    where: { id: workerId, role: UserRole.WORKER, deletedAt: null },
+    include: { workerLocalities: true },
+  });
+  if (!existing) throw new NotFoundError('Worker not found');
+  assertWorkerAccess(actor, existing.parentAdminId);
+  if (!existing.parentAdminId) {
+    throw new BadRequestError('Worker is not linked to an admin');
+  }
+
+  const parentAdminId = existing.parentAdminId;
+  const uniqueIds = Array.from(new Set(localityIds));
+  const oldLocalityIds = existing.workerLocalities.map((wl) => wl.localityId);
+
+  const localities = await prisma.$transaction(async (tx) => {
+    const validatedLocalities = await validateWorkerLocalitiesForAdmin(
+      tx,
+      parentAdminId,
+      uniqueIds,
+    );
+
+    await tx.workerLocality.deleteMany({ where: { workerId } });
+    if (uniqueIds.length > 0) {
+      await tx.workerLocality.createMany({
+        data: uniqueIds.map((localityId) => ({ workerId, localityId })),
+      });
+    }
+
+    await recordAuditLog(
+      {
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'WORKER',
+        entityId: workerId,
+        action: 'ASSIGN_WORKER_LOCALITIES',
+        oldValues: { localityIds: oldLocalityIds },
+        newValues: { localityIds: uniqueIds },
+      },
+      tx,
+    );
+
+    return validatedLocalities;
+  }, TX_OPTIONS.default);
+
+  return { id: existing.id, name: existing.name, localities };
+}
+
+export async function removeWorkerLocality(
+  actor: AuthUser,
+  workerId: string,
+  localityId: string,
+) {
+  const existing = await prisma.user.findFirst({
+    where: { id: workerId, role: UserRole.WORKER, deletedAt: null },
+  });
+  if (!existing) throw new NotFoundError('Worker not found');
+  assertWorkerAccess(actor, existing.parentAdminId);
+
+  const localities = await prisma.$transaction(async (tx) => {
+    const deleted = await tx.workerLocality.deleteMany({
+      where: { workerId, localityId },
+    });
+    if (deleted.count === 0) {
+      throw new NotFoundError('Locality is not assigned to this worker');
+    }
+
+    await recordAuditLog(
+      {
+        actorId: actor.id,
+        actorRole: actor.role,
+        entityType: 'WORKER',
+        entityId: workerId,
+        action: 'REMOVE_WORKER_LOCALITY',
+        oldValues: { localityId },
+      },
+      tx,
+    );
+
+    const remaining = await tx.workerLocality.findMany({
+      where: {
+        workerId,
+        locality: {
+          isActive: true,
+          ...(existing.parentAdminId
+            ? { adminLocalities: { some: { adminId: existing.parentAdminId } } }
+            : {}),
+        },
+      },
+      select: { locality: { select: { id: true, name: true } } },
+      orderBy: { locality: { name: 'asc' } },
+    });
+
+    return remaining.map((wl) => wl.locality);
+  }, TX_OPTIONS.default);
+
+  return { id: existing.id, name: existing.name, localities };
 }

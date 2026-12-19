@@ -227,6 +227,15 @@ export async function generateReport(actor: AuthUser, filters: ReportFilters) {
   }
 
   if (filters.reportType === 'worker') {
+    if (actor.role === UserRole.WORKER && accessibleIds && accessibleIds.length === 0) {
+      return {
+        reportType: 'worker',
+        dateRange: { startDate: startIso, endDate: endIso },
+        columns: ['Worker Name', 'Email', 'Parent Admin', 'Status', 'Transactions', 'Total Collected'],
+        rows: [],
+      };
+    }
+
     const workerWhere: Prisma.UserWhereInput = {
       role: UserRole.WORKER,
       deletedAt: null,
